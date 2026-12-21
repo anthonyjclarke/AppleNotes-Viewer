@@ -1,4 +1,4 @@
-# Apple Notes Viewer — Architecture Notes
+# Apple Notes Viewer – Architecture Notes
 
 Deeper rationale than the gotcha-list in the top-level `CLAUDE.md`. Read this
 when changing internals.
@@ -98,7 +98,7 @@ processing is on live DOM nodes.
 - `done`: count of non-empty stderr lines from `--verbose` — NOT a note
   count (freeform stream, >1 line/note). Climbs past the real note count.
 - `total`: set only for *full* exports (no watermark) via `list-notes
-  --format json`. Client clamps `done` to it for a real % bar. Incremental
+  --include-deleted --format json`. Client clamps `done` to it for a real % bar. Incremental
   syncs leave it 0 and the client shows an indeterminate sweep.
 - `lines`: in-memory accumulator capped at `_LIVE_LINES_MAX` (1000); last
   `_LIVE_LINES_KEEP` (800) kept when trimmed. GET `/api/sync` returns the
@@ -106,8 +106,9 @@ processing is on live DOM nodes.
 
 ## Benign no-op exit
 
-`notes-export` exits non-zero when there's nothing to export ("All notes
-are up to date, nothing to export."). The export phase scans stderr for
+`notes-export` before v2.2 exits non-zero when there's nothing to export
+("All notes are up to date, nothing to export."); v2.2 exits 0. The check
+stays so older exporters keep working. The export phase scans stderr for
 benign phrases (`nothing to export`, `all notes are up to date`, `no notes
 to export`, `no changes`) and normalises `exit_code` to 0 when matched.
 
@@ -119,7 +120,7 @@ to export`, `no changes`) and normalises `exit_code` to 0 when matched.
 {
   timestamp, type, reset_sync, scheme,
   export:    {duration_s, stderr_lines[≤500], stderr_total, exit_code,
-              error, exporter_total, deleted_notes[]},
+              error, exporter_total, deleted_notes[], pruned_notes[]},
   cleanup:   {files_removed, bytes_freed, dirs_removed, items[], skipped,
               skip_reason},
   reindex:   {notes_indexed, duration_s, error?},
@@ -141,7 +142,8 @@ never leaks if `_rebuild()` crashes silently.
 
 ## Orphan attachment cleanup
 
-`notes-export` is additive. `_prune_orphan_attachments()` scans every
+`notes-export` is additive for attachments: it never removes a file a
+note has stopped referencing. `_prune_orphan_attachments()` scans every
 `(Attachments)/` folder on disk, parses `href`/`src` in the corresponding
 note HTML, and deletes unreferenced **non-image** files. Three guards
 prevent false deletions:
@@ -159,6 +161,22 @@ The watermark is used **only** for the consistency gate. Gate denominator
 is `pre_sync_count` (notes indexed before this export), NOT
 `len(watermark_entries)` — the watermark is cumulative and grows over time.
 
+## Exporter flags and deleted notes
+
+Every sync runs `export --format html --incremental --include-deleted
+--verbose` (plus `--reset-sync` and the date-prefix args when they apply).
+`--include-deleted` is required from exporter v2.2: Recently Deleted is
+left out by default, and an incremental run without the flag prunes every
+Recently Deleted note already in the folder. The flag first appeared in
+v2.1, so that is the oldest exporter the app works with.
+
+Exporter v2.1+ also prunes permanently deleted notes itself (HTML and
+`(Attachments)/`), still printing `Deleted (no longer in Notes): <path>`
+for each one. After the export the server checks every reported path:
+gone goes into `export.pruned_notes` (the "Removed by the exporter" card,
+information only), still on disk stays in `export.deleted_notes` (the
+"Deleted from Apple Notes" card with Remove buttons).
+
 ## Force Full Re-export (`reset_sync`)
 
 POST `/api/sync` accepts `{"reset_sync": true}`. The flag flows through
@@ -173,8 +191,8 @@ on a folder move.
 
 After a reset run, `_detect_stale_html_files()` scans the fresh
 watermark's `exportedPath` set against on-disk depth-3 HTML files. Files
-not in the set are stale (permanently-deleted notes' surviving HTML, or
-old copies left at the previous folder). Surfaced as the "Stale HTML
+not in the set are stale (old copies left at the previous folder, or
+permanently-deleted notes' HTML surviving from exporter v2.0 days). Surfaced as the "Stale HTML
 files on disk" card in the Sync Report. Never call this function after a
 non-reset sync — the cumulative watermark contains entries for long-
 deleted notes whose files do still exist.

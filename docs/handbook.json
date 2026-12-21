@@ -1,0 +1,31 @@
+{
+    "output": "docs/APPLE_NOTES_VIEWER.html",
+    "title": "Apple Notes Viewer",
+    "brand": [
+        "APPLE NOTES VIEWER",
+        "v3.1.0"
+    ],
+    "description": "Apple Notes Viewer: a local web app for browsing and searching an Apple Notes export on a Mac or a Windows PC. User guide with screenshots, plus the API, architecture, test plan and changelog.",
+    "includes": "screenshots of the app on a Mac and in Windows mode",
+    "groups": [
+        {
+            "id": "guide",
+            "label": "Using the viewer",
+            "sources": [
+                "docs/README.md",
+                "docs/user_guide.md"
+            ]
+        },
+        {
+            "id": "reference",
+            "label": "Reference",
+            "sources": [
+                "docs/API.md",
+                "docs/ARCHITECTURE.md",
+                "docs/TEST_PLAN.md",
+                "CHANGELOG.md",
+                "docs/html_documentation.md"
+            ]
+        }
+    ]
+}

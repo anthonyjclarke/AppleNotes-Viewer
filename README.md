@@ -1,6 +1,6 @@
 # Apple Notes Viewer
 
-[![Release](https://img.shields.io/badge/release-v3.0.0-ff9b2e?style=flat-square)](https://github.com/anthonyjclarke/AppleNotes-Viewer/releases)
+[![Release](https://img.shields.io/badge/release-v3.1.0-ff9b2e?style=flat-square)](https://github.com/anthonyjclarke/AppleNotes-Viewer/releases)
 [![License](https://img.shields.io/badge/license-MIT-8a8f99?style=flat-square)](LICENSE)
 [![Last commit](https://img.shields.io/github/last-commit/anthonyjclarke/AppleNotes-Viewer?color=5fb7d6&style=flat-square)](https://github.com/anthonyjclarke/AppleNotes-Viewer/commits)
 [![Platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-3ddc7a?style=flat-square&logo=apple&logoColor=white)](#platform-support)
@@ -10,11 +10,13 @@
 
 An open-source local web app for browsing and searching your Apple Notes exports. Runs entirely on your machine — no cloud, no accounts, no runtime dependencies beyond Python 3.
 
-> **v3.0.0** — Built around [`apple-notes-exporter`](https://github.com/kzaremski/apple-notes-exporter). See [CHANGELOG.md](CHANGELOG.md) for what changed. Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · API: [docs/API.md](docs/API.md) · Tests: [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
+> **v3.1.0** — Built around [`apple-notes-exporter`](https://github.com/kzaremski/apple-notes-exporter), tested against exporter v2.2.0 (v2.1 or later is required). See [CHANGELOG.md](CHANGELOG.md) for what changed. Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · API: [docs/API.md](docs/API.md) · Tests: [docs/TEST_PLAN.md](docs/TEST_PLAN.md).
 
 ---
 
-<!-- SCREENSHOT: Full three-column UI in light mode — sidebar with folders and tag pills, note list, note content open -->
+![The viewer with a note open: folders and tags, the note list, and the note itself](docs/images/screens/note_open.png)
+
+**New to the app? Start with the [User Guide](docs/user_guide.md)**, which walks through setup and everyday use on a Mac and on Windows with screenshots. The same guide is in the offline handbook, [`docs/APPLE_NOTES_VIEWER.html`](docs/APPLE_NOTES_VIEWER.html), along with the API, architecture notes and changelog.
 
 ---
 
@@ -56,17 +58,17 @@ An open-source local web app for browsing and searching your Apple Notes exports
 
 ### Requirements
 
-- macOS 12 Monterey or later (for the exporter; the viewer itself works on macOS 10.15+)
+- macOS 11 Big Sur or later (for the exporter; the viewer itself works on macOS 10.15+)
 - Python 3.9 or later — pre-installed on all modern macOS versions
-- [`apple-notes-exporter`](https://github.com/kzaremski/apple-notes-exporter) by Konstantin Zaremski — not available via Homebrew
+- [`apple-notes-exporter`](https://github.com/kzaremski/apple-notes-exporter) by Konstantin Zaremski, **v2.1 or later** (v2.2.0 is the version I test against). Sync passes `--include-deleted`, which older releases don't have. Not available via Homebrew
 
 ### 1. Install apple-notes-exporter
 
-Download the latest `.zip` from the [Releases page](https://github.com/kzaremski/apple-notes-exporter/releases), then:
+Download the latest `.zip` from the [Releases page](https://github.com/kzaremski/apple-notes-exporter/releases/latest). At the time of writing that is [v2.2.0](https://github.com/kzaremski/apple-notes-exporter/releases/tag/v2.2.0), which is the release this app is tested against. Then:
 
 ```bash
 # Unzip and move to Applications
-unzip AppleNotesExporter_v*.zip
+unzip AppleNotesExporter_v*.zip        # e.g. AppleNotesExporter_v2.2.0.zip
 mv "Apple Notes Exporter.app" /Applications/
 
 # Symlink the embedded CLI so it is available in Terminal
@@ -76,13 +78,15 @@ sudo ln -sf \
 ```
 
 > Releases from v0.4 Build 5 onward are notarized. Older builds require a manual Gatekeeper exception in System Settings → Privacy & Security.
+>
+> From v2.2.0 the exporter can update itself from inside the app (Apple Notes Exporter > Automatically Check for Updates). Getting from v2.1 to v2.2.0 is still a manual download, and the symlink above keeps working after an update because it points into the app bundle.
 
 The exporter also needs **Full Disk Access** to read the Notes database. Grant it in System Settings → Privacy & Security → Full Disk Access.
 
 ### 2. Export your notes
 
 ```bash
-notes-export export --format html --incremental --output ~/Documents/AppleNotes
+notes-export export --format html --incremental --include-deleted --output ~/Documents/AppleNotes
 ```
 
 This produces a folder structure like:
@@ -104,6 +108,8 @@ The app needs the **parent** directory (e.g. `~/Documents/AppleNotes`) — the o
 > ⚠️ **Do not use a cloud-synced folder.** Point `notes_root` at a **plain local folder**, never one managed by **Syncthing, Dropbox, iCloud Drive, OneDrive, or Google Drive**. The exporter writes thousands of files and rewrites the manifest on every sync; a sync engine running on the same folder will replicate partial states and — critically — **propagate deletions made on another machine into this folder**, which looks exactly like catastrophic data loss. (It is not real loss: the export is a regenerable artefact and Apple Notes remains the source of truth — but it is avoidable pain.) If you need the export on another machine, copy it there *after* each export completes, or sync a different folder. As a safety net the app refuses to run attachment cleanup when it detects the folder is grossly out of sync with its own manifest.
 
 > **Use `--incremental` from the very first export.** On an empty folder it performs a full export *and* writes `AppleNotesExportSyncWatermark.json`, the manifest that makes every subsequent ↻ Sync fast. If you omit it on the first run, no manifest is written, so your next Sync does a wasteful second full export before one is created.
+
+> **Always pass `--include-deleted`.** From v2.2.0 the exporter leaves Recently Deleted notes out unless you ask for them, and an incremental run without the flag removes any Recently Deleted notes already sitting in the export folder. The viewer's Recently Deleted badge and warning banner depend on those files, so every command in this README includes the flag and so do ↻ Sync and `sync.sh`.
 
 #### Filename scheme
 
@@ -135,19 +141,19 @@ To stop the server, close the Terminal window.
 **Ongoing sync** — click **↻ Sync** in the sidebar footer. This runs exactly:
 
 ```bash
-notes-export export --format html --incremental --verbose --output <your folder>
+notes-export export --format html --incremental --include-deleted --verbose --output <your folder>
 ```
 
 The `--incremental` flag reads `AppleNotesExportSyncWatermark.json`, which records every exported note's path and modification date. Only notes that are new or changed since the last run are re-exported, so repeated syncs stay fast even with thousands of notes. After the export completes, the app re-indexes and the note list refreshes automatically. In-app Sync automatically appends `--add-date-prefix --date-format iso` when it detects the existing files use a date prefix, so it stays consistent with your initial export (see [Filename scheme](#filename-scheme)).
 
 > `sync.sh` is a lower-level helper for no-prefix exports. It does **not** auto-detect date-prefixed folders; use the in-app **↻ Sync** button for scheme-matching syncs.
 
-**Replaced-image cleanup.** `apple-notes-exporter` is *additive* — if you shrink a note by swapping a large embedded image for a smaller screenshot, it writes the new attachment but leaves the original file orphaned in the note's `(Attachments)/` folder (it has no clean/prune option). After each Sync the app automatically removes attachment files a note no longer references. It also removes empty `(Attachments)` folders — the exporter creates these for every note and touches them on every incremental run even when nothing changed, which would otherwise make them show today's date in Finder. It is conservative by design: if anything about a folder is ambiguous it leaves that folder alone, never deleting note text or unrelated files. What was reclaimed is shown in the Sync Report.
+**Replaced-image cleanup.** `apple-notes-exporter` is *additive* where attachments are concerned — if you shrink a note by swapping a large embedded image for a smaller screenshot, it writes the new attachment but leaves the original file orphaned in the note's `(Attachments)/` folder (it has no clean/prune option). After each Sync the app automatically removes attachment files a note no longer references. It also removes empty `(Attachments)` folders — the exporter creates these for every note and touches them on every incremental run even when nothing changed, which would otherwise make them show today's date in Finder. It is conservative by design: if anything about a folder is ambiguous it leaves that folder alone, never deleting note text or unrelated files. What was reclaimed is shown in the Sync Report.
 
 **Force a full re-export** — if notes appear missing or out of date. `--reset-sync` deletes the manifest before exporting and is **only effective together with `--incremental`**:
 
 ```bash
-notes-export export --format html --incremental --reset-sync --output ~/Documents/AppleNotes
+notes-export export --format html --incremental --include-deleted --reset-sync --output ~/Documents/AppleNotes
 ```
 
 If the folder has ended up with **duplicated notes** (counts roughly doubled — usually from a prefix/no-prefix scheme mix), the cleanest recovery is to delete the export folder's contents entirely — including `AppleNotesExportSyncWatermark.json` — then run the initial export command again. With no manifest present, `--incremental` rebuilds everything cleanly under a single scheme.
@@ -228,7 +234,7 @@ Understanding where the app gets its dates explains why the note ordering is wha
 Understanding how note deletion works in this app requires understanding three things first:
 
 1. **Apple Notes is the source of truth.** This app never modifies Apple Notes. Anything you delete here only affects the export folder.
-2. **The exporter is additive.** `apple-notes-exporter` writes new files and updates changed ones, but never deletes files on its own. Files only disappear if this app removes them.
+2. **The exporter cleans up after permanent deletions, and little else.** Since v2.1 an incremental sync removes the HTML and `(Attachments)` folder of any note that no longer exists in Apple Notes. It doesn't remove attachments a note has stopped using (the app does that), and it doesn't notice a note moving between folders (see the next point).
 3. **The incremental exporter trusts the watermark.** `AppleNotesExportSyncWatermark.json` records, per note: UUID, `modificationDate`, and `exportedPath`. On the next sync, the exporter compares each note's live `modificationDate` against the watermark. If they match, the note is **skipped** — even if the note has moved to a different folder inside Apple Notes (most importantly, into Recently Deleted).
 
 Everything below follows from those three facts.
@@ -239,10 +245,10 @@ Everything below follows from those three facts.
 |:--|:--|:--|
 | Exists in a normal folder | HTML in `iCloud/Notes/…` | Regular note |
 | Moved to Recently Deleted (within 30-day window) | HTML in `iCloud/Recently Deleted/…` | 🗑 Recently Deleted pill in the list, red warning banner in the content pane |
-| Permanently deleted (cleared from Recently Deleted) | HTML still in `iCloud/Notes/…` from a previous export | Regular note (stale — does not actually exist in Apple Notes) |
+| Permanently deleted (cleared from Recently Deleted) | Removed by the exporter on the next ↻ Sync; until then the old HTML is still there | Regular note until the next sync, then gone |
 | Removed via the viewer's 🗑 trash icon | HTML and `(Attachments)` folder deleted; watermark entry removed | Gone from the viewer |
 
-The third state — *permanently deleted in Apple Notes but still on disk* — is the source of "drift". The exporter cannot remove the file, so the app provides multiple ways to detect and clean it up.
+The third state used to be the main source of "drift", because exporter v2.0 left those files on disk for good. From v2.1 the exporter removes them itself. The detection and clean-up tools below are still there for files left over from older exports and for the folder-move case, which the exporter still can't see.
 
 ### Recently Deleted notes are visible and marked
 
@@ -259,15 +265,16 @@ These notes can still be restored from Recently Deleted in Apple Notes before th
 
 ### Detection signals the app provides
 
-After every sync, the app uses three signals to identify stale or misplaced notes:
+After every sync, the app uses four signals to identify stale or misplaced notes:
 
 | Signal | When it fires | What it identifies | Precision |
 |:--|:--|:--|:--|
-| **Deleted from Apple Notes** card | Exporter emits `Deleted (no longer in Notes): <path>` lines in `--verbose` | Notes permanently deleted from Apple Notes since the last sync | Exact paths — confirmed by the exporter |
+| **Removed by the exporter** card | Exporter emits `Deleted (no longer in Notes): <path>` lines in `--verbose` and the file is gone afterwards | Notes permanently deleted from Apple Notes since the last sync | Exact paths, for information only |
+| **Deleted from Apple Notes** card | Same exporter lines, but the HTML is still on disk (a prune that failed, or exporter v2.0) | Deleted notes whose files need removing by hand | Exact paths, with **Remove** buttons |
 | **Drift warning banner** | Indexed HTML count exceeds Apple Notes' live total by ≥ 10 notes or ≥ 2% | Accumulated stale files from long-ago deletions | Count-based — does not name individual files |
 | **Stale HTML files** card | A `--reset-sync` (Force Full Re-export) was run and on-disk HTML doesn't match the fresh watermark | Both stale files AND old copies of notes that moved between folders | Exact paths — the most authoritative signal |
 
-The third signal is the most powerful but only runs on demand because it requires a full re-export. The first two run on every normal sync.
+The last signal is the most powerful but only runs on demand because it requires a full re-export. The others run on every normal sync.
 
 ### How to remove notes from the export folder
 
@@ -282,7 +289,7 @@ Three options, from least to most invasive:
 
 If you delete a note here that *still exists in Apple Notes*, the next ↻ Sync will re-export it and it will reappear. Removal is only permanent for notes you confirm are already gone from Apple Notes.
 
-**2. The Sync Report's "Deleted from Apple Notes" card (bulk, exporter-confirmed).** Appears automatically after any sync where the exporter flagged notes as deleted. Each row has a **Remove** button; **Remove all** clears them in one click. These are the safest bulk removals — the exporter has confirmed each note is gone from Apple Notes.
+**2. The Sync Report's "Deleted from Apple Notes" card (bulk, exporter-confirmed).** With exporter v2.1 or later you'll rarely see this one, because the exporter removes deleted notes itself and the report shows them under **Removed by the exporter** instead. It only appears when the exporter flagged a note as deleted and the file is still on disk. Each row has a **Remove** button; **Remove all** clears them in one click.
 
 **3. ⟲ Force Full Re-export (comprehensive).** Available in three places: the **⟲ Force Full Re-export** link in the sidebar footer, the **⟲ Force Full Re-export** button in the drift warning banner, and (implicitly) the equivalent command-line invocation. This:
 
@@ -303,11 +310,11 @@ Every common scenario you might run into:
 |:--|:--|:--|
 | Edit a note in Apple Notes, then ↻ Sync | Exporter re-writes the HTML with new content; old `(Attachments)` files for non-image attachments are pruned automatically | Nothing — works as expected |
 | Move a note to Recently Deleted in Apple Notes, then ↻ Sync | **Nothing** — `modificationDate` is unchanged, so incremental sync skips the note; HTML stays at its old `iCloud/Notes/…` location | Run ⟲ Force Full Re-export to relocate the HTML to `iCloud/Recently Deleted/…` and have the Recently Deleted badge appear |
-| Permanently delete a note in Apple Notes (clear from Recently Deleted), then ↻ Sync | Exporter emits `Deleted (no longer in Notes): <path>`; HTML stays on disk | Click **Remove** in the Sync Report's "Deleted from Apple Notes" card |
+| Permanently delete a note in Apple Notes (clear from Recently Deleted), then ↻ Sync | Exporter emits `Deleted (no longer in Notes): <path>` and removes the HTML and `(Attachments)` folder | Nothing. The Sync Report lists it under "Removed by the exporter" |
 | Delete a note via the viewer's 🗑 trash icon (note still exists in Apple Notes) | HTML and `(Attachments)` deleted; watermark entry removed | Next ↻ Sync re-exports it because the watermark entry is gone |
 | Delete a note via the viewer's 🗑 trash icon (note already gone from Apple Notes) | HTML and `(Attachments)` deleted; watermark entry removed | Stays gone — exporter has nothing to re-write |
 | Delete many notes in Apple Notes at once, then ↻ Sync | Some appear as Recently Deleted (those with changed `modificationDate`); others remain in their old location | Run ⟲ Force Full Re-export to relocate everything correctly |
-| Apple Notes' 30-day Recently Deleted window expires on a note | Exporter emits `Deleted (no longer in Notes):` on next sync; HTML at `iCloud/Recently Deleted/…` stays on disk | Click **Remove** in the "Deleted from Apple Notes" card |
+| Apple Notes' 30-day Recently Deleted window expires on a note | Exporter emits `Deleted (no longer in Notes):` on next sync and removes the HTML at `iCloud/Recently Deleted/…` | Nothing |
 | Restore a note from Recently Deleted in Apple Notes | Apple Notes updates `modificationDate`; next ↻ Sync re-exports it to its restored location; old `iCloud/Recently Deleted/…` copy stays on disk | Run ⟲ Force Full Re-export to clean up the old copy |
 
 ### Summary — when to use Force Full Re-export

@@ -2,18 +2,21 @@
 
 Local single-page web app for browsing and searching Apple Notes exports
 produced by [`apple-notes-exporter`](https://github.com/kzaremski/apple-notes-exporter).
-**v3.0.0** — Python 3 stdlib only, no framework, no build step.
+**v3.1.0** — Python 3 stdlib only, no framework, no build step.
+Tested against exporter v2.2.0; v2.1 is the minimum.
 
 | File | Role |
 |:-----|:-----|
 | `server.py` | `ThreadingHTTPServer` — indexes notes, serves API + static files |
 | `app.html` | Single-file SPA — all CSS and JS inline |
-| `sync.sh` | Shell wrapper: `notes-export export --incremental` (macOS only) |
+| `sync.sh` | Shell wrapper: `notes-export export --incremental --include-deleted` (macOS only) |
 | `Launch Notes.command` / `.bat` | Double-click launchers (macOS / Windows) |
 | `config.json` | Gitignored — `{"notes_root": "/abs/path"}` |
 | `docs/ARCHITECTURE.md` | Deep architectural notes — read when changing internals |
 | `docs/API.md` | HTTP endpoint reference |
 | `docs/TEST_PLAN.md` | Pre-release manual test checklist |
+| `docs/user_guide.md` | End-user guide with screenshots (Mac and Windows) |
+| `docs/APPLE_NOTES_VIEWER.html` | Generated handbook — never hand-edit; `node docs/tools/build_docs.mjs` |
 
 ---
 
@@ -72,6 +75,16 @@ HTML, the `(Attachments)/` folder, AND the watermark entry keyed by
 `exportedPath`. If the watermark entry survives, the incremental exporter
 sees the note as already-exported and never restores it after a sync.
 
+**`--include-deleted` on every export.** Exporter v2.2 skips Recently
+Deleted by default and an incremental run without the flag *prunes* those
+notes from the folder. Keep it on the export command, the `list-notes`
+count and `sync.sh`.
+
+**The exporter prunes deleted notes itself (v2.1+).** It still prints
+`Deleted (no longer in Notes): <path>`. The server splits those paths into
+`pruned_notes` (gone) and `deleted_notes` (still on disk, removable). Don't
+assume a reported path exists.
+
 **Recently Deleted is indexed.** `_SKIP_FOLDERS` is empty;
 `_RECENTLY_DELETED_FOLDERS` marks notes with `recently_deleted: True`. The
 client renders a red badge + warning banner. Don't add them back to
@@ -85,7 +98,7 @@ doesn't change. `--reset-sync` wipes the watermark first; after the export
 `_detect_stale_html_files()` after a non-reset sync (the cumulative
 watermark would falsely flag long-deleted notes' files).
 
-**Benign no-op is success.** `notes-export` exits non-zero when there's
+**Benign no-op is success.** `notes-export` before v2.2 exits non-zero when there's
 nothing to do ("All notes are up to date…"). The export phase scans stderr
 for benign phrases and normalises `exit_code` to 0. Never revert to a bare
 `returncode != 0` failure check.
