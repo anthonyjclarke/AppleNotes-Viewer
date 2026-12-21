@@ -1,4 +1,4 @@
-# Apple Notes Viewer — HTTP API Reference
+# Apple Notes Viewer – HTTP API Reference
 
 The server binds to `127.0.0.1:8765` (loopback only — never exposed to the
 network). All responses are JSON unless noted. Status codes are 200 except
@@ -123,7 +123,7 @@ Server version + index state.
   "done": 1758,
   "total": 1758,
   "count": 1758,             // total notes currently indexed
-  "version": "3.0.0",        // APP_VERSION
+  "version": "3.1.0",        // APP_VERSION
   "index_version": 4         // bumps on every _rebuild() — client cache key
 }
 ```
@@ -165,7 +165,9 @@ thread. Returns `{"status": "indexing"}` immediately.
 Body (optional): `{"reset_sync": false}`. Setting `true` passes
 `--reset-sync` to the exporter, wiping the watermark first and forcing
 every note to be re-exported. Use for cleaning up Apple-Notes-internal
-moves (especially into Recently Deleted).
+moves (especially into Recently Deleted). Every sync, reset or not, also
+passes `--include-deleted` so Recently Deleted notes stay in the export
+(needs exporter v2.1 or later).
 
 Returns `{"status": "syncing", "reset_sync": false}` immediately if the
 export started, or `{"status": "syncing"}` if a sync is already running.

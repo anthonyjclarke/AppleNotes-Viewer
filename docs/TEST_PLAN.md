@@ -1,4 +1,4 @@
-# Apple Notes Viewer — User Test Plan (v3.0.0)
+# Apple Notes Viewer – User Test Plan (v3.1.0)
 
 High-level smoke test to run before tagging v3.0 as released. Run on the
 machine that produced the most recent real export, not a clean fixture —
@@ -141,8 +141,13 @@ investigate before continuing — later items often depend on earlier state.
 - [ ] When export completes, modal transitions to **Re-indexing…**
 - [ ] When re-index completes, modal shows phase cards: **Export**,
       **Attachment cleanup**, **Re-index**
-- [ ] If the exporter deleted any notes: **Deleted from Apple Notes**
-      card with Remove / Remove all
+- [ ] If notes were permanently deleted in Apple Notes since the last
+      sync: **Removed by the exporter** card lists them (no buttons) and
+      the files are gone from the export folder
+- [ ] **Deleted from Apple Notes** card with Remove / Remove all appears
+      only when a flagged file is still on disk
+- [ ] Notes in Recently Deleted are still present after the sync, with
+      their 🗑 badge (the sync passes `--include-deleted`)
 - [ ] If drift was detected: yellow banner with **⟲ Force Full Re-export**
       button
 - [ ] Click **Done — return to notes** — modal closes, sidebar + list
@@ -221,7 +226,7 @@ applicable.)*
 - Image-only "Saved Photo" notes render correctly
 - No new browser-console errors during normal use
 
-When all green: tag `v3.0.0`, merge `dev → main`, push tag.
+When all green: tag `v3.1.0`, merge `dev → main`, push tag.
 
 ## Known limitations not in scope for 3.0
 

@@ -1685,7 +1685,7 @@
     <button class="about-close" id="aboutClose" title="Close">✕</button>
 
     <div class="about-title" id="aboutTitle" tabindex="-1">Apple Notes Viewer</div>
-    <div class="about-version" id="aboutVersion">v3.0.0 — Local web viewer for Apple Notes exports</div>
+    <div class="about-version" id="aboutVersion">v3.1.0 — Local web viewer for Apple Notes exports</div>
 
     <p class="about-desc">
       A zero-dependency local web app for browsing and searching your Apple Notes.
@@ -1696,7 +1696,7 @@
 
     <div class="about-section">How to use</div>
     <p class="about-desc" style="margin-bottom:0">
-      1. Install <em>apple-notes-exporter</em> (see credit below) and run an initial export with <code style="font-size:12px;background:var(--bg-search);padding:1px 5px;border-radius:4px;">notes-export export --format html --incremental --output &lt;folder&gt;</code>.<br>
+      1. Install <em>apple-notes-exporter</em> v2.1 or later (see credit below) and run an initial export with <code style="font-size:12px;background:var(--bg-search);padding:1px 5px;border-radius:4px;">notes-export export --format html --incremental --include-deleted --output &lt;folder&gt;</code>.<br>
       2. Launch via <strong>Launch Notes.command</strong> or <code style="font-size:12px;background:var(--bg-search);padding:1px 5px;border-radius:4px;">python3 server.py</code> in Terminal.<br>
       3. On first run, click the gear icon (Settings) in the sidebar header to select your export folder.<br>
       4. Press <strong>Sync</strong> in the sidebar footer to pull in new and changed notes. Use <strong>Full Re-export</strong> when notes have moved to Recently Deleted or after major changes — it wipes the watermark and re-exports every note (takes longer).
@@ -3023,18 +3023,44 @@ document.getElementById("settingsBtn").addEventListener("click", () => {
       });
     }
 
-    // ── Deleted-notes card ────────────────────────────────────────────────
+    // ── Deleted-notes cards ───────────────────────────────────────────────
     // The exporter emits "Deleted (no longer in Notes): <path>" in verbose mode
-    // for notes previously exported but since removed from Apple Notes. It
-    // updates the watermark but leaves the HTML on disk; we surface the list
-    // here for one-click removal.
+    // for notes previously exported but since removed from Apple Notes.
+    // Exporter 2.1+ removes the files itself: the server lists those in
+    // pruned_notes and we show them as information only. Anything still on
+    // disk (exporter 2.0, or a prune that failed) arrives in deleted_notes
+    // and gets the one-click Remove card.
+    const prunedNotes = (log.export || {}).pruned_notes || [];
+    if (prunedNotes.length > 0) {
+      const pn = prunedNotes.length;
+      let detail = `
+        <div class="synclog-deleted-intro">${pn} note${pn !== 1 ? "s were" : " was"}
+          deleted from Apple Notes since the last sync. The exporter has already
+          removed ${pn !== 1 ? "them" : "it"} from the export folder, attachments
+          included. Nothing more to do.</div>
+        <div class="synclog-file-table">
+          <div class="synclog-file-hd"><span>Note</span><span>Path</span><span></span></div>`;
+      prunedNotes.forEach(path => {
+        const title = path.replace(/\.html$/i, "").split("/").pop().replace(/^\d{4}-\d{2}-\d{2} /, "");
+        detail += `
+          <div class="synclog-file-row">
+            <span title="${esc(title)}">${esc(title)}</span>
+            <span title="${esc(path)}" style="font-family:'SF Mono',Menlo,monospace;font-size:10.5px;">${esc(path)}</span>
+            <span>Removed</span>
+          </div>`;
+      });
+      detail += `</div>`;
+      addPhase("ok", "✓", "Removed by the exporter",
+               `${pn} note${pn !== 1 ? "s" : ""}`, detail);
+    }
+
     const deletedNotes = (log.export || {}).deleted_notes || [];
     if (deletedNotes.length > 0) {
       const dn = deletedNotes.length;
       const intro =
         `The exporter identified ${dn} note${dn !== 1 ? "s" : ""} that ` +
-        `${dn !== 1 ? "have" : "has"} been deleted from Apple Notes. ` +
-        `The HTML file${dn !== 1 ? "s" : ""} still exist${dn !== 1 ? "" : "s"} ` +
+        `${dn !== 1 ? "have" : "has"} been deleted from Apple Notes, but ` +
+        `the HTML file${dn !== 1 ? "s" : ""} still exist${dn !== 1 ? "" : "s"} ` +
         `in the export folder — click <strong>Remove</strong> to delete each one ` +
         `from disk, or <strong>Remove all</strong> to clean up in one step.`;
       renderRemovableFileCard("Deleted from Apple Notes", intro, deletedNotes);

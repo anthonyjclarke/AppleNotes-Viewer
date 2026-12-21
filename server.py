@@ -19,7 +19,7 @@ from datetime import datetime
 BASE_DIR    = Path(__file__).parent
 APP_HTML    = BASE_DIR / "app.html"
 PORT        = 8765
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 
 _CONFIG_FILE  = BASE_DIR / "config.json"
 _SKIP_FOLDERS = set()   # Apple Notes folders excluded entirely from the index
@@ -308,14 +308,14 @@ def _count_notes_for_progress(bin_path: str) -> int:
     """Best-effort total note count for a full-export progress bar.
 
     Only meaningful for a full export (no watermark): list-notes returns every
-    note in the Notes DB, whereas an incremental run re-exports only the changed
+    note in the Notes DB (with --include-deleted, to match the export), whereas an incremental run re-exports only the changed
     subset — so we never call this when a watermark is present. Any failure
     (no Full Disk Access, unexpected JSON, timeout) returns 0, and the client
     falls back to the indeterminate "actively working" indicator.
     """
     try:
         out = subprocess.run(
-            [bin_path, "list-notes", "--format", "json"],
+            [bin_path, "list-notes", "--include-deleted", "--format", "json"],
             capture_output=True, text=True, timeout=90,
         ).stdout
         data = json.loads(out)
@@ -338,8 +338,9 @@ _INCREMENTAL_TOTAL_RE = re.compile(r'Incremental sync:\s+\d+\s+new/changed\s+of\
 # removed from Apple Notes since the last export. Format:
 #   Deleted (no longer in Notes): iCloud/Notes/VBC Training.html
 # The captured group is the relative path from notes_root — directly usable with
-# /api/note/delete. The exporter updates its watermark but does NOT remove the HTML
-# file from disk, so these files remain as stale orphans until explicitly removed.
+# /api/note/delete. Exporter 2.1+ prunes the HTML and its (Attachments) folder
+# itself; 2.0 left them on disk. After the export we check which paths still
+# exist: gone → log["export"]["pruned_notes"], still there → "deleted_notes".
 _DELETED_NOTE_RE = re.compile(r'Deleted \(no longer in Notes\):\s+(.+)', re.IGNORECASE)
 
 # Stale-note drift detection thresholds.
@@ -463,8 +464,8 @@ def _referenced_attachments(html_path: Path, att_dir: Path) -> "set[str] | None"
 def _prune_orphan_attachments(notes_root: Path, pre_sync_count: int = 0) -> dict:
     """Delete attachment files left behind when a note's attachments change.
 
-    notes-export is additive: editing a note to swap or remove an attachment
-    re-exports the HTML but leaves the old file in the note's
+    notes-export is additive for attachments: editing a note to swap or remove
+    one re-exports the HTML but leaves the old file in the note's
     "(Attachments)/" folder. This function finds those orphans and removes them.
 
     Detection strategy — parse the re-exported HTML, not the watermark:
@@ -658,7 +659,8 @@ def _detect_stale_html_files(notes_root: Path) -> list[dict]:
     on disk at depth 3 whose path is NOT in the watermark's exportedPath set
     is stale — either:
       (a) the note was permanently deleted from Apple Notes since the last
-          export and its HTML survived, OR
+          export and its HTML survived (exporter 2.0 only; 2.1+ prunes these
+          on the next incremental run), OR
       (b) the note moved to a different folder inside Apple Notes (e.g. into
           Recently Deleted), the exporter wrote the new file at the new path,
           and the old file at the old path was left behind.
@@ -770,7 +772,8 @@ def _run_export_async(notes_root: Path, bin_path: str,
                 "exit_code":     None,
                 "error":         None,
                 "exporter_total": None,  # live note count from "N new/changed of M total"
-                "deleted_notes": [],    # paths from "Deleted (no longer in Notes):" lines
+                "deleted_notes": [],    # "Deleted (no longer in Notes):" paths still on disk
+                "pruned_notes":  [],    # same lines, already removed by the exporter (2.1+)
             },
             "cleanup": {
                 "files_removed": 0, "bytes_freed": 0, "dirs_removed": 0,
@@ -835,9 +838,13 @@ def _run_export_async(notes_root: Path, bin_path: str,
         # ── Phase 3: run the exporter ─────────────────────────────────
         # --incremental is always passed; --reset-sync deletes the watermark first
         # when present, so the incremental run becomes a full re-export.
+        # --include-deleted is required from exporter 2.2: Recently Deleted is
+        # left out by default, and an incremental run without the flag PRUNES
+        # every Recently Deleted note already in the export folder.
         cmd = [bin_path, "export",
                "--format", "html",
-               "--incremental"]
+               "--incremental",
+               "--include-deleted"]
         if reset_sync:
             cmd.append("--reset-sync")
         cmd.extend(["--verbose", *prefix_args,
@@ -865,9 +872,9 @@ def _run_export_async(notes_root: Path, bin_path: str,
                 if _m:
                     log["export"]["exporter_total"] = int(_m.group(1))
 
-                # Capture stale notes the exporter identified as deleted from Apple Notes.
+                # Capture notes the exporter identified as deleted from Apple Notes.
                 # e.g. "Deleted (no longer in Notes): iCloud/Notes/VBC Training.html"
-                # The exporter updates its watermark for these but leaves the HTML on disk.
+                # Split into pruned / still-on-disk once the export has finished.
                 _d = _DELETED_NOTE_RE.search(line)
                 if _d:
                     deleted_path = _d.group(1).strip()
@@ -896,9 +903,18 @@ def _run_export_async(notes_root: Path, bin_path: str,
             log["export"]["stderr_lines"] = stderr_lines[-500:]  # cap for UI
             log["export"]["exit_code"]    = proc.returncode
 
-            # notes-export exits non-zero when there is nothing to do
-            # ("All notes are up to date, nothing to export.") — that is a
-            # successful no-op, not a failure. Recognise the benign messages
+            # Exporter 2.1+ removes deleted notes' files itself. Anything it
+            # reported that is still on disk (2.0, or a prune that failed)
+            # stays in deleted_notes so the Sync Report can offer Remove.
+            still_there, pruned = [], []
+            for rel in log["export"]["deleted_notes"]:
+                (still_there if (notes_root / rel).is_file() else pruned).append(rel)
+            log["export"]["deleted_notes"] = still_there
+            log["export"]["pruned_notes"]  = pruned
+
+            # notes-export before 2.2 exits non-zero when there is nothing to do
+            # ("All notes are up to date, nothing to export."); 2.2 exits 0.
+            # Either way that is a successful no-op, not a failure. Recognise the benign messages
             # so an unchanged library does not show "Sync failed".
             joined = "\n".join(stderr_lines).lower()
             benign_noop = (
@@ -1662,7 +1678,7 @@ class Handler(BaseHTTPRequestHandler):
                     "status": "error",
                     "message": (
                         "notes-export binary not found.\n"
-                        "  Download from https://github.com/kzaremski/apple-notes-exporter/releases\n"
+                        "  Download v2.1 or later from https://github.com/kzaremski/apple-notes-exporter/releases/latest\n"
                         "  Place in /usr/local/bin/ or set: export NOTES_EXPORT_BIN=/path/to/notes-export"
                     ),
                 })
